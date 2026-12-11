@@ -33,15 +33,6 @@
     ],
     "icon": [
       "icons/icon.png"
-    ],
-    "windows": {
-      "nsis": {
-        "installMode": "perMachine",
-        "displayLanguageSelector": true
-      },
-      "wix": {
-        "language": 1033
-      }
-    }
+    ]
   }
 }
