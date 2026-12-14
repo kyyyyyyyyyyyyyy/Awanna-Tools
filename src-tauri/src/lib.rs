@@ -38,7 +38,37 @@ pub struct Report {
     pub invalid: Vec<String>,
 }
 fn norm(s: &str) -> String {
-    s.trim().to_lowercase()
+    s.trim().trim_start_matches('\u{feff}').to_lowercase()
+}
+fn parse_spending(raw: &str) -> Result<i64, String> {
+    let value = raw
+        .trim()
+        .replace("Rp", "")
+        .replace("IDR", "")
+        .replace(' ', "");
+    if value.is_empty() {
+        return Err("nilai spending kosong".into());
+    }
+    let normalized = if value.contains('.') && value.contains(',') {
+        if value.rfind(',') > value.rfind('.') {
+            value.replace('.', "").replace(',', ".")
+        } else {
+            value.replace(',', "")
+        }
+    } else if value.matches(',').count() == 1
+        && value.split(',').nth(1).map(|x| x.len()).unwrap_or(0) <= 2
+    {
+        value.replace(',', ".")
+    } else {
+        value.replace(',', "").replace('.', "")
+    };
+    let numeric: f64 = normalized
+        .parse()
+        .map_err(|_| format!("nilai spending tidak valid: {}", raw))?;
+    if !numeric.is_finite() || numeric < i64::MIN as f64 || numeric > i64::MAX as f64 {
+        return Err(format!("nilai spending di luar batas: {}", raw));
+    }
+    Ok(numeric.round() as i64)
 }
 fn delimiter(bytes: &[u8]) -> Result<u8, String> {
     let s = String::from_utf8(bytes.to_vec())
@@ -83,12 +113,19 @@ fn preview_csv(path: String) -> Result<ImportResult, String> {
             Some(xs[0].0)
         }
     };
-    let ci = find(&["Campaign name", "campaign_name", "campaign"])
-        .ok_or("Kolom Campaign name tidak ditemukan atau ambigu")?;
+    let ci = find(&[
+        "Campaign name",
+        "campaign_name",
+        "campaign",
+        "Nama kampanye",
+    ])
+    .ok_or("Kolom Campaign name tidak ditemukan atau ambigu")?;
     let si = find(&[
         "Amount spent (IDR)",
         "Amount Spend",
         "Amount spent",
+        "Jumlah yang dibelanjakan (IDR)",
+        "Jumlah dibelanjakan (IDR)",
         "spend",
         "spending",
     ])
@@ -102,11 +139,8 @@ fn preview_csv(path: String) -> Result<ImportResult, String> {
         if c.is_empty() {
             warnings.push(format!("Baris {}: campaign kosong", n + 2));
         }
-        let amount = raw
-            .replace(".", "")
-            .replace(",", "")
-            .parse::<i64>()
-            .map_err(|_| format!("Baris {}: spending tidak valid: {}", n + 2, raw))?;
+        let amount =
+            parse_spending(raw).map_err(|reason| format!("Baris {}: {}", n + 2, reason))?;
         rows.push(Row {
             campaign: c,
             spending: amount,
